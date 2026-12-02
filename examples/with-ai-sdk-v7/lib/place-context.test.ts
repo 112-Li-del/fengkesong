@@ -1,6 +1,10 @@
 import type { UIMessage } from "ai";
 import { describe, expect, it } from "vitest";
-import { injectPlaceContext, readSelectedPlace } from "./place-context";
+import {
+  injectPlaceContext,
+  readSelectedPlace,
+  withSelectedPlace,
+} from "./place-context";
 
 const place = {
   name: "哼哈殿",
@@ -81,5 +85,50 @@ describe("readSelectedPlace", () => {
     });
     expect(read).not.toHaveProperty("referenceCode");
     expect(read).toMatchObject({ name: "哼哈殿" });
+  });
+});
+
+describe("withSelectedPlace", () => {
+  it("只给当前问题附加选点，保留原有元数据和可见文本", () => {
+    const previous = userMessage("第一个问题");
+    const current = userMessage("这里有什么典故？", {
+      custom: { tag: "guide" },
+    });
+    const messages = withSelectedPlace([previous, current], { name: "哼哈殿" });
+
+    expect(messages[0]).toBe(previous);
+    expect(messages[1]?.metadata).toEqual({
+      custom: { tag: "guide", qixiaPlace: { name: "哼哈殿" } },
+    });
+    expect(messages[1]?.parts).toBe(current.parts);
+    const modelMessage = injectPlaceContext(messages)[1];
+    expect(modelMessage?.parts[0]).toMatchObject({
+      text: expect.stringContaining("哼哈殿"),
+    });
+    expect(modelMessage?.parts[0]).not.toMatchObject({
+      text: expect.stringContaining("GCJ-02"),
+    });
+  });
+
+  it("保留已有的明确选点", () => {
+    const messages = [
+      userMessage("介绍一下哼哈殿", { custom: { qixiaPlace: place } }),
+    ];
+    expect(withSelectedPlace(messages, { name: "红叶谷" })).toBe(messages);
+  });
+
+  it("向模型标明坐标是演示位置，并保留景点知识编号", () => {
+    const messages = withSelectedPlace([userMessage("这里有什么典故？")], {
+      ...place,
+      simulated: true,
+    });
+    const [message] = injectPlaceContext(messages);
+    expect(message?.parts[0]).toMatchObject({
+      text: expect.stringContaining("[模拟定位]"),
+    });
+    expect(message?.parts[0]).toMatchObject({
+      text: expect.stringContaining("query 填「A2」"),
+    });
+    expect(message?.parts[1]).toMatchObject({ text: "这里有什么典故？" });
   });
 });

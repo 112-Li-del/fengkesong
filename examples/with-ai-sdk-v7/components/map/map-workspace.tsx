@@ -13,8 +13,10 @@ import { useAui, useAuiState } from "@assistant-ui/react";
 import { createPortal } from "react-dom";
 import {
   ArrowUpRight,
+  Layers,
   LocateFixed,
   MapPin,
+  Navigation,
   Search,
   RefreshCw,
   X,
@@ -97,7 +99,19 @@ function subscribeDock() {
 const getDockNode = () => document.getElementById("qixia-location-dock");
 const getPlaceDockNode = () => document.getElementById("qixia-place-dock");
 const getServerDock = () => null;
-export function MapWorkspace() {
+export type MapWorkspaceProps = {
+  mobileOverview?: boolean;
+  focus?: { center?: LngLat; place?: Place };
+  onPlaceChange?: (place: Place | null) => void;
+  onSimulatedArrival?: (place: Place | null) => void;
+};
+
+export function MapWorkspace({
+  focus,
+  onPlaceChange,
+  onSimulatedArrival,
+  mobileOverview = false,
+}: MapWorkspaceProps) {
   const runtime = useAui();
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<MapInstance | null>(null);
@@ -147,6 +161,10 @@ export function MapWorkspace() {
   const [state, setState] = useState<"loading" | "missing" | "ready" | "error">(
     "loading",
   );
+  const [handDrawn, setHandDrawn] = useState(true);
+  useEffect(() => {
+    if (state === "ready") autumnLayer.current?.setPaperVisible(handDrawn);
+  }, [handDrawn, state]);
   useEffect(() => {
     const numbers = new Map<string, number>();
     activeRoute?.stops.forEach((place, index) => {
@@ -232,10 +250,14 @@ export function MapWorkspace() {
   );
   const [selected, setSelectedState] = useState<Place | null>(null);
   const selectedRef = useRef<Place | null>(null);
-  const setSelected = useCallback((place: Place | null) => {
-    selectedRef.current = place;
-    setSelectedState(place);
-  }, []);
+  const setSelected = useCallback(
+    (place: Place | null) => {
+      selectedRef.current = place;
+      setSelectedState(place);
+      onPlaceChange?.(place);
+    },
+    [onPlaceChange],
+  );
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const [tracking, setTracking] = useState(false);
   const [position, setPosition] = useState<Position | null>(null);
@@ -276,6 +298,7 @@ export function MapWorkspace() {
   const autoCount = scenicPlaces.length;
   const [autoNote, setAutoNote] = useState("开启定位后自动检测附近景点");
   const [demoPlaceId, setDemoPlaceId] = useState("");
+  const [demoOpen, setDemoOpen] = useState(false);
   const [companionSuggestions, setCompanionSuggestions] = useState<
     Suggestion[]
   >([]);
@@ -506,12 +529,17 @@ export function MapWorkspace() {
           doubleClickZoom: false,
         });
         const view = map.current;
-        navigation.current = scenicNavigation(view, container.current);
+        navigation.current = scenicNavigation(
+          view,
+          container.current,
+          mobileOverview ? api.Bounds : undefined,
+        );
         autumnLayer.current = await addAutumnLayer(
           api,
           map.current,
           select,
           abort.signal,
+          mobileOverview,
         );
         if (cancelled) {
           autumnLayer.current.remove();
@@ -551,7 +579,21 @@ export function MapWorkspace() {
       map.current?.destroy();
       map.current = null;
     };
-  }, [retry, select, invalidatePending, settleLocation]);
+  }, [retry, select, invalidatePending, settleLocation, mobileOverview]);
+  useEffect(() => {
+    if (state !== "ready" || !focus) return;
+    const { place } = focus;
+    const center = focus.center ?? place?.location;
+    const frame = requestAnimationFrame(() => {
+      setSelected(place ?? null);
+      setKnowledgeOpen(false);
+      autumnLayer.current?.setSelected(place?.id ?? null, false);
+      if (center)
+        map.current?.setZoomAndCenter(17, [center.lng, center.lat], true);
+      else navigation.current?.fitOverview(true);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focus, setSelected, state]);
   function stopLocation() {
     settleLocation(null);
     latestPosition.current = null;
@@ -567,6 +609,7 @@ export function MapWorkspace() {
     setTracking(false);
     setPosition(null);
     setPositionSource(null);
+    onSimulatedArrival?.(null);
     setLocationNote("已停止定位");
     resetProximityPending(proximity.current);
     suggestedAt.current.clear();
@@ -589,6 +632,7 @@ export function MapWorkspace() {
         map: view,
         position: [fix.point.lng, fix.point.lat],
         anchor: "center",
+        zIndex: 240,
         content: '<span class="visitor-location-dot"></span>',
       }),
     ];
@@ -623,15 +667,18 @@ export function MapWorkspace() {
   }
   // 演示保底：手动选点后走与 GPS 到达同一条链路，不依赖现场定位。
   function simulateArrival(place: Place) {
-    const point = { lng: place.location.lng, lat: place.location.lat };
-    const view = applyFix(
-      { point, accuracy: 5, timestamp: Date.now() },
-      "demo",
-    );
+    const point = place.location;
+    const now = Date.now();
+    const fix = { point, accuracy: 5, timestamp: now };
+    const view = applyFix(fix, "demo");
     if (!view) return;
+    generation.current++;
+    watch.current?.();
+    watch.current = null;
+    setTracking(false);
+    settleLocation(fix);
     const state = createProximityState();
     proximity.current = state;
-    const now = Date.now();
     updateProximity(
       state,
       targets.current,
@@ -649,6 +696,7 @@ export function MapWorkspace() {
     suggestedAt.current.clear();
     setCompanionSuggestions([]);
     announceArrival(place);
+    onSimulatedArrival?.(place);
     setLocationNote(`演示：已模拟到达「${place.name}」`);
     view.setZoomAndCenter(17, [point.lng, point.lat]);
   }
@@ -763,6 +811,12 @@ export function MapWorkspace() {
 
   function locateVisitor(): Promise<Position | null> {
     const recent = latestPosition.current;
+    if (recent && positionSource === "demo") {
+      const refreshed = { ...recent, timestamp: Date.now() };
+      latestPosition.current = refreshed;
+      setPosition(refreshed);
+      return Promise.resolve(refreshed);
+    }
     if (recent && Date.now() - recent.timestamp < 15000)
       return Promise.resolve(recent);
     if (locationRequest.current) return locationRequest.current.promise;
@@ -973,6 +1027,37 @@ export function MapWorkspace() {
       setSuggestDismissed(true);
     }
   }
+  const demoDestination = scenicPlaces.find(
+    (place) => place.id === demoPlaceId,
+  );
+  const demoControls = (
+    <div className="map-demo-body">
+      <select
+        value={demoPlaceId}
+        onChange={(event) => setDemoPlaceId(event.target.value)}
+        aria-label="选择要模拟到达的景点"
+      >
+        <option value="">选择景点…</option>
+        {scenicPlaces.map((place) => (
+          <option key={place.id} value={place.id}>
+            {place.name}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        disabled={!demoDestination || state !== "ready"}
+        onClick={() => {
+          if (demoDestination) {
+            simulateArrival(demoDestination);
+            setDemoOpen(false);
+          }
+        }}
+      >
+        模拟到达
+      </button>
+    </div>
+  );
   return (
     <section className="scenic-map-stage is-autumn" aria-label="栖霞山地图导览">
       <div
@@ -982,6 +1067,32 @@ export function MapWorkspace() {
       />
       <div className="autumn-map-tools" aria-label="地图导览控制">
         <div className="autumn-route-actions">
+          {mobileOverview && (
+            <button
+              type="button"
+              className="autumn-demo-button"
+              aria-expanded={demoOpen}
+              aria-controls="mobile-location-demo"
+              data-active={positionSource === "demo"}
+              disabled={state !== "ready"}
+              onClick={() => setDemoOpen((open) => !open)}
+            >
+              <Navigation size={15} aria-hidden="true" />
+              <span>虚拟定位</span>
+            </button>
+          )}
+          {mobileOverview && (
+            <button
+              className="autumn-layer-button"
+              type="button"
+              disabled={state !== "ready"}
+              onClick={() => setHandDrawn((current) => !current)}
+              title={handDrawn ? "切换为高德原版地图" : "切换为手绘导览图"}
+            >
+              <Layers size={16} aria-hidden="true" />
+              <span>{handDrawn ? "高德地图" : "手绘地图"}</span>
+            </button>
+          )}
           <button
             className="autumn-recommend-button"
             disabled={state !== "ready" || locatingPreset}
@@ -1001,6 +1112,30 @@ export function MapWorkspace() {
             <LocateFixed size={18} />
           </button>
         </div>
+        {mobileOverview && (
+          <div
+            className="mobile-location-demo"
+            id="mobile-location-demo"
+            aria-label="虚拟定位"
+            hidden={!demoOpen}
+          >
+            {positionSource === "demo" && (
+              <div className="mobile-location-demo-status">
+                <small>模拟定位中</small>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopLocation();
+                    setDemoOpen(false);
+                  }}
+                >
+                  结束模拟
+                </button>
+              </div>
+            )}
+            {demoControls}
+          </div>
+        )}
         {activeRoute && (
           <div className="autumn-route-summary">
             <div className="autumn-route-summary-head">
@@ -1453,31 +1588,7 @@ export function MapWorkspace() {
                 </label>
                 <details className="map-demo">
                   <summary>演示：模拟到达景点</summary>
-                  <div className="map-demo-body">
-                    <select
-                      value={demoPlaceId}
-                      onChange={(event) => setDemoPlaceId(event.target.value)}
-                      aria-label="选择要模拟到达的景点"
-                    >
-                      <option value="">选择景点…</option>
-                      {scenicPlaces.map((place) => (
-                        <option key={place.id} value={place.id}>
-                          {place.name}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      disabled={!demoPlaceId}
-                      onClick={() => {
-                        const place = scenicPlaces.find(
-                          (item) => item.id === demoPlaceId,
-                        );
-                        if (place) simulateArrival(place);
-                      }}
-                    >
-                      模拟到达
-                    </button>
-                  </div>
+                  {demoControls}
                   <small>
                     与真实定位走同一条到达提示链路，仅移动演示蓝点，不改点位坐标。
                   </small>

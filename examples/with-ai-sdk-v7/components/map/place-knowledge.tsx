@@ -374,10 +374,12 @@ function KnowledgeModal({
   knowledge,
   place,
   onClose,
+  compactGallery = false,
 }: {
   knowledge: QixiaPlaceKnowledge;
   place: Place;
   onClose: () => void;
+  compactGallery?: boolean;
 }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -584,7 +586,11 @@ function KnowledgeModal({
                       href={image.source}
                       target="_blank"
                       rel="noreferrer"
-                      title={`${image.title} · ${image.author} · ${image.license}`}
+                      title={
+                        compactGallery
+                          ? image.title
+                          : `${image.title} · ${image.author} · ${image.license}`
+                      }
                     >
                       <img src={image.url} alt={image.title} loading="lazy" />
                     </a>
@@ -592,13 +598,39 @@ function KnowledgeModal({
                       <span className="knowledge-gallery-title">
                         {image.title}
                       </span>
-                      <span className="knowledge-gallery-meta">
-                        {image.author} · {image.license}
-                      </span>
+                      {!compactGallery && (
+                        <span className="knowledge-gallery-meta">
+                          {image.author} · {image.license}
+                        </span>
+                      )}
                     </figcaption>
                   </figure>
                 ))}
               </div>
+              {compactGallery && (
+                <details className="mobile-gallery-credits">
+                  <summary>图片来源与署名</summary>
+                  <ul>
+                    {images.map((image) => (
+                      <li key={image.url}>
+                        <a href={image.source} target="_blank" rel="noreferrer">
+                          {image.title}
+                        </a>
+                        {" · "}
+                        {image.author}
+                        {" · "}
+                        <a
+                          href={image.licenseUrl || image.source}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          授权条款
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
             </section>
           )}
 
@@ -614,8 +646,9 @@ function KnowledgeModal({
               >
                 栖霞知识库
               </a>
-              。正文采用已确认口径，未补充审核的条目暂沿用现有简介；古籍及各来源原始记载默认收起，历史记载不等同于现状。图片来自维基共享资源开放许可，转用须按各自
-              license 署名。
+              {compactGallery
+                ? "。图片署名与授权条款见图库。"
+                : "。正文采用已确认口径，未补充审核的条目暂沿用现有简介；古籍及各来源原始记载默认收起，历史记载不等同于现状。图片来自维基共享资源开放许可，转用须按各自 license 署名。"}
             </p>
           </footer>
         </div>

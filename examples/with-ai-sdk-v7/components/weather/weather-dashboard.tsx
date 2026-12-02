@@ -17,6 +17,7 @@ import {
   ArrowUpRight,
   AlertCircle,
 } from "lucide-react";
+import { weatherBrief } from "@/lib/companion-weather";
 import type { WeatherSnapshot } from "@/lib/weather";
 import { getQixiaWeatherClient } from "@/lib/qixia-weather-client";
 import { FKS_STATIC } from "@/lib/zion-config";
@@ -37,6 +38,12 @@ function windDirection(degrees: number | null | undefined) {
     ? "风向暂无数据"
     : `${["北", "东北", "东", "东南", "南", "西南", "西", "西北"][Math.round(degrees / 45) % 8]}风`;
 }
+function forecastDaylight(time: string) {
+  // Weather timestamps are already in the scenic area's local time.
+  const hour = Number.parseInt(time.slice(11, 13), 10);
+  return hour >= 0 && hour < 24 ? hour >= 6 && hour < 18 : undefined;
+}
+
 function ConditionIcon({
   condition,
   isDay,
@@ -57,7 +64,11 @@ function ConditionIcon({
   return <Cloud size={size} strokeWidth={1.3} />;
 }
 
-export function WeatherDashboard() {
+export type WeatherDashboardProps = { standalone?: boolean };
+
+export function WeatherDashboard({
+  standalone = false,
+}: WeatherDashboardProps) {
   const [snapshot, setSnapshot] = useState<WeatherSnapshot | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -208,10 +219,16 @@ export function WeatherDashboard() {
           <div className="weather-tile-heading">
             <span>
               <MapPin size={14} />
-              栖霞山 · 山顶代表点
+              {standalone ? "栖霞山 · 凤翔峰附近" : "栖霞山 · 山顶代表点"}
             </span>
             <span className="weather-estimate-badge">
-              {snapshot?.provider === "qweather" ? "融合实况" : "模型预报"}
+              {snapshot?.provider === "qweather"
+                ? standalone
+                  ? "当前天气"
+                  : "融合实况"
+                : standalone
+                  ? "天气预报"
+                  : "模型预报"}
             </span>
           </div>
           <div className="weather-current-reading">
@@ -238,21 +255,28 @@ export function WeatherDashboard() {
           <div className="weather-time">
             <Clock3 size={12} />
             <span>
-              {snapshot?.timeBasis === "retrieved"
-                ? "获取时间（接口未提供实况时间）"
-                : "数据对应时间"}{" "}
+              {standalone
+                ? snapshot?.timeBasis === "retrieved"
+                  ? "最近更新"
+                  : "天气时刻"
+                : snapshot?.timeBasis === "retrieved"
+                  ? "获取时间（接口未提供实况时间）"
+                  : "数据对应时间"}{" "}
               · {dateTime}
             </span>
           </div>
-          <div className="weather-current-foot">
-            <span>南京 · 栖霞山</span>
-            <span>当地时间 UTC+8</span>
-          </div>
+          {!standalone && (
+            <div className="weather-current-foot">
+              <span>南京 · 栖霞山</span>
+              <span>当地时间 UTC+8</span>
+            </div>
+          )}
         </>
       ),
     },
     {
       id: "humidity",
+      className: standalone ? "mobile-weather-metric" : "",
       content: (
         <>
           <div className="weather-tile-heading">
@@ -270,12 +294,15 @@ export function WeatherDashboard() {
               }}
             />
           </div>
-          <span className="weather-metric-note">与当前温度同一时刻</span>
+          {!standalone && (
+            <span className="weather-metric-note">与当前温度同一时刻</span>
+          )}
         </>
       ),
     },
     {
       id: "wind",
+      className: standalone ? "mobile-weather-metric" : "",
       content: (
         <>
           <div className="weather-tile-heading">
@@ -298,14 +325,17 @@ export function WeatherDashboard() {
     },
     {
       id: "rain",
+      className: standalone ? "mobile-weather-metric" : "",
       colSpan: 2,
       content: (
         <>
           <div className="weather-tile-heading">
             <span>
-              {snapshot?.provider === "qweather"
-                ? "过去一小时降水"
-                : "当前时段降水估算"}
+              {standalone
+                ? "降水量"
+                : snapshot?.provider === "qweather"
+                  ? "过去一小时降水"
+                  : "当前时段降水估算"}
             </span>
             <CloudRain size={18} />
           </div>
@@ -314,34 +344,40 @@ export function WeatherDashboard() {
               {number(current?.precipitation, 1)}
               <small>mm</small>
             </div>
-            <span>
-              {snapshot?.provider === "qweather" &&
-              snapshot.timeBasis === "retrieved"
-                ? "近一小时累计，结束时刻未提供"
-                : current?.intervalSeconds
-                  ? timeRange(current.time, current.intervalSeconds)
-                  : "统计时段待返回"}
-              <br />
-              {snapshot?.provider === "qweather"
-                ? "融合累计量，非现场雨量计"
-                : "模型累计量，非现场雨量计"}
-              {snapshot?.provider === "qweather" && (
-                <>
-                  <br />
-                  强度 {number(current?.precipitationIntensity, 2)} mm/h ·{" "}
-                  {(
-                    {
-                      rain: "雨",
-                      snow: "雪",
-                      ice: "冰粒",
-                      mixed: "混合降水",
-                      none: "无降水",
-                      unknown: "类型未知",
-                    } as Record<string, string>
-                  )[current?.precipitationType ?? ""] ?? "类型暂无"}
-                </>
-              )}
-            </span>
+            {standalone ? (
+              <span className="weather-metric-note">
+                {snapshot?.provider === "qweather" ? "近一小时" : "当前时段"}
+              </span>
+            ) : (
+              <span>
+                {snapshot?.provider === "qweather" &&
+                snapshot.timeBasis === "retrieved"
+                  ? "近一小时累计，结束时刻未提供"
+                  : current?.intervalSeconds
+                    ? timeRange(current.time, current.intervalSeconds)
+                    : "统计时段待返回"}
+                <br />
+                {snapshot?.provider === "qweather"
+                  ? "融合累计量，非现场雨量计"
+                  : "模型累计量，非现场雨量计"}
+                {snapshot?.provider === "qweather" && (
+                  <>
+                    <br />
+                    强度 {number(current?.precipitationIntensity, 2)} mm/h ·{" "}
+                    {(
+                      {
+                        rain: "雨",
+                        snow: "雪",
+                        ice: "冰粒",
+                        mixed: "混合降水",
+                        none: "无降水",
+                        unknown: "类型未知",
+                      } as Record<string, string>
+                    )[current?.precipitationType ?? ""] ?? "类型暂无"}
+                  </>
+                )}
+              </span>
+            )}
           </div>
         </>
       ),
@@ -354,7 +390,9 @@ export function WeatherDashboard() {
         <>
           <div className="weather-tile-heading">
             <span>逐小时预报</span>
-            <span className="weather-hourly-label">具体时段 · 降水概率</span>
+            <span className="weather-hourly-label">
+              {standalone ? "降水概率" : "具体时段 · 降水概率"}
+            </span>
           </div>
           <div className="weather-hourly-list">
             {hours.length ? (
@@ -365,18 +403,24 @@ export function WeatherDashboard() {
                   </span>
                   <ConditionIcon
                     condition={hour.condition}
-                    isDay={hour.isDay}
+                    isDay={
+                      standalone
+                        ? (forecastDaylight(hour.time) ?? hour.isDay)
+                        : hour.isDay
+                    }
                     size={23}
                   />
                   <strong>{number(hour.temperature, 1)}°</strong>
                   <span className="weather-hour-condition">
                     {hour.condition}
                   </span>
-                  <span className="weather-hour-range">
-                    {snapshot?.provider === "qweather"
-                      ? "对应预报时段"
-                      : timeRange(hour.time, 3600)}
-                  </span>
+                  {!standalone && (
+                    <span className="weather-hour-range">
+                      {snapshot?.provider === "qweather"
+                        ? "对应预报时段"
+                        : timeRange(hour.time, 3600)}
+                    </span>
+                  )}
                   <span className="weather-hour-rain">
                     <Droplets size={10} />
                     {number(hour.precipitationProbability)}%
@@ -392,14 +436,164 @@ export function WeatherDashboard() {
             )}
           </div>
           <div className="weather-forecast-note">
-            {snapshot?.provider === "qweather"
-              ? "天气与降水概率为对应时段预报，不表示必定下雨。"
-              : "温度和天气对应标注时刻；降水概率对应此前一小时，不表示必定下雨。"}
+            {standalone
+              ? "出发前看一眼降水概率，雨天留意湿滑石阶。"
+              : snapshot?.provider === "qweather"
+                ? "天气与降水概率为对应时段预报，不表示必定下雨。"
+                : "温度和天气对应标注时刻；降水概率对应此前一小时，不表示必定下雨。"}
           </div>
         </>
       ),
     },
   ];
+  const advice =
+    standalone && snapshot
+      ? weatherBrief(snapshot, clock)?.items.map((item) => {
+          if (item.id === "weather:lapse")
+            return {
+              ...item,
+              title: "山顶风凉，备件外套",
+              body: "山门与山顶体感不同，走到观景台时记得添衣。",
+            };
+          if (item.id === "weather:minutely")
+            return {
+              ...item,
+              body: "随身带伞，下雨时走缓坡并留意湿滑石阶。",
+            };
+          return item;
+        })
+      : undefined;
+  const dashboard = (
+    <section className="qixia-weather-stage" aria-label="栖霞山常驻天气">
+      <div className="qixia-weather-wrap">
+        <div className="qixia-section-heading">
+          <div>
+            {!standalone && (
+              <div className="qixia-kicker">
+                <span /> QIXIA MOUNTAIN
+              </div>
+            )}
+            <h1>山间天气</h1>
+            <p>只关注栖霞山附近，让出发多一份把握。</p>
+          </div>
+          <button
+            className="weather-refresh"
+            disabled={refreshing}
+            onClick={() => void refresh(true)}
+            aria-label="刷新栖霞山天气"
+          >
+            <RefreshCw size={15} className={refreshing ? "is-spinning" : ""} />
+            <span>{refreshing ? "更新中" : "刷新"}</span>
+          </button>
+        </div>
+        {(failed || old) && (
+          <div className="weather-update-notice" role="status">
+            <AlertCircle size={14} />
+            {failed
+              ? snapshot
+                ? standalone
+                  ? "先看看上次天气，出发前记得刷新。"
+                  : "更新失败，以下保留上次获取的数据，请注意数据时间。"
+                : standalone
+                  ? "暂时查不到天气，请稍后刷新。"
+                  : "天气接口暂时不可用，暂不显示天气数值。"
+              : standalone
+                ? "山间天气变化快，出发前建议刷新。"
+                : "气象数据已超过45分钟，可能已过时，请谨慎参考。"}
+          </div>
+        )}
+        {!standalone && snapshot?.notices?.length ? (
+          <div className="weather-update-notice" role="status">
+            <AlertCircle size={14} />
+            <span>{snapshot.notices.join("；")}</span>
+          </div>
+        ) : null}
+        <MagicBento
+          items={[
+            ...items.slice(0, 4),
+            ...(standalone
+              ? [
+                  {
+                    id: "travel-advice",
+                    className: "mobile-weather-advice",
+                    content: (
+                      <section aria-label="出行建议">
+                        <h2>出行建议</h2>
+                        {advice ? (
+                          <ul>
+                            {advice.map((item) => (
+                              <li key={item.id}>
+                                <strong>{item.title}</strong>
+                                <p>{item.body}</p>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p>
+                            {failed
+                              ? "天气数据暂不可用，请稍后刷新。"
+                              : "正在获取天气数据…"}
+                          </p>
+                        )}
+                      </section>
+                    ),
+                  },
+                ]
+              : []),
+            ...items.slice(4),
+            ...weatherDetailItems(snapshot, clock, standalone),
+          ]}
+        />
+        <div className="weather-data-footer">
+          <span>
+            {standalone ? "最近更新" : "每分钟检查更新 · 最近获取"}{" "}
+            {fetchedTime}
+            {snapshot?.stale ? " · 上次数据" : ""}
+          </span>
+          <a
+            href={snapshot?.source.url ?? "https://open-meteo.com/"}
+            target="_blank"
+            rel="noreferrer"
+          >
+            数据来源 {snapshot?.source.name ?? "等待数据"}{" "}
+            <ArrowUpRight size={11} />
+          </a>
+          <a
+            href="https://www.weather.com.cn/weather1dn/10119010112A.shtml"
+            target="_blank"
+            rel="noreferrer"
+          >
+            中国天气网 · 景区预报 <ArrowUpRight size={11} />
+          </a>
+        </div>
+        <div className="weather-attributions">
+          {snapshot?.attributions?.map((s) =>
+            /^https?:\/\//i.test(s) ? (
+              <a key={s} href={s} target="_blank" rel="noreferrer">
+                {s}
+              </a>
+            ) : (
+              <span key={s}>{s}</span>
+            ),
+          )}
+        </div>
+        <p className="weather-truth-note">
+          {standalone ? (
+            "天气供游览参考，上山请留意现场路况和景区提示。"
+          ) : (
+            <>
+              {snapshot?.provider === "qweather"
+                ? "多源融合实况，非景区气象站实测。"
+                : "当前天气与预报来自气象模型，非景区气象站实测。"}
+              查询位置为凤翔峰附近代表点（32.16043°N，118.96479°E），山门与山顶可能有温差；自动检查不代表上游数据每分钟变化。
+            </>
+          )}
+        </p>
+      </div>
+    </section>
+  );
+  if (standalone) return dashboard;
+
   return (
     <details className="map-weather-panel" ref={panel} open={open}>
       <summary
@@ -437,90 +631,7 @@ export function WeatherDashboard() {
         </div>
         <ChevronDown size={15} className="weather-summary-chevron" />
       </summary>
-      <div className="weather-panel-body">
-        <section className="qixia-weather-stage" aria-label="栖霞山常驻天气">
-          <div className="qixia-weather-wrap">
-            <div className="qixia-section-heading">
-              <div>
-                <div className="qixia-kicker">
-                  <span /> QIXIA MOUNTAIN
-                </div>
-                <h1>山间天气</h1>
-                <p>只关注栖霞山附近，让出发多一份把握。</p>
-              </div>
-              <button
-                className="weather-refresh"
-                disabled={refreshing}
-                onClick={() => void refresh(true)}
-                aria-label="刷新栖霞山天气"
-              >
-                <RefreshCw
-                  size={15}
-                  className={refreshing ? "is-spinning" : ""}
-                />
-                <span>{refreshing ? "更新中" : "刷新"}</span>
-              </button>
-            </div>
-            {(failed || old) && (
-              <div className="weather-update-notice" role="status">
-                <AlertCircle size={14} />
-                {failed
-                  ? snapshot
-                    ? "更新失败，以下保留上次获取的数据，请注意数据时间。"
-                    : "天气接口暂时不可用，暂不显示天气数值。"
-                  : "气象数据已超过45分钟，可能已过时，请谨慎参考。"}
-              </div>
-            )}
-            {snapshot?.notices?.length ? (
-              <div className="weather-update-notice" role="status">
-                <AlertCircle size={14} />
-                <span>{snapshot.notices.join("；")}</span>
-              </div>
-            ) : null}
-            <MagicBento
-              items={[...items, ...weatherDetailItems(snapshot, clock)]}
-            />
-            <div className="weather-data-footer">
-              <span>
-                每分钟检查更新 · 最近获取 {fetchedTime}
-                {snapshot?.stale ? " · 上次数据" : ""}
-              </span>
-              <a
-                href={snapshot?.source.url ?? "https://open-meteo.com/"}
-                target="_blank"
-                rel="noreferrer"
-              >
-                数据来源 {snapshot?.source.name ?? "等待数据"}{" "}
-                <ArrowUpRight size={11} />
-              </a>
-              <a
-                href="https://www.weather.com.cn/weather1dn/10119010112A.shtml"
-                target="_blank"
-                rel="noreferrer"
-              >
-                中国天气网 · 景区预报 <ArrowUpRight size={11} />
-              </a>
-            </div>
-            <div className="weather-attributions">
-              {snapshot?.attributions?.map((s) =>
-                /^https?:\/\//i.test(s) ? (
-                  <a key={s} href={s} target="_blank" rel="noreferrer">
-                    {s}
-                  </a>
-                ) : (
-                  <span key={s}>{s}</span>
-                ),
-              )}
-            </div>
-            <p className="weather-truth-note">
-              {snapshot?.provider === "qweather"
-                ? "多源融合实况，非景区气象站实测。"
-                : "当前天气与预报来自气象模型，非景区气象站实测。"}
-              查询位置为凤翔峰附近代表点（32.16043°N，118.96479°E），山门与山顶可能有温差；自动检查不代表上游数据每分钟变化。
-            </p>
-          </div>
-        </section>
-      </div>
+      <div className="weather-panel-body">{dashboard}</div>
     </details>
   );
 }

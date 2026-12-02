@@ -73,7 +73,7 @@ export function nativePaperLayer(api: MapAPI, map: MapInstance) {
   let previous = { zoom: baseZoom, lng: center.lng, lat: center.lat };
   const sync = () => {
     frame = 0;
-    if (removed || !visible) return;
+    if (removed) return;
     const center = map.getCenter();
     const zoom = map.getZoom(10);
     if (
@@ -84,6 +84,7 @@ export function nativePaperLayer(api: MapAPI, map: MapInstance) {
       background.setZoomAndCenter(zoom, [center.lng, center.lat], true);
       previous = { zoom, lng: center.lng, lat: center.lat };
     }
+    if (!visible) return;
     const scale = 2 ** (zoom - baseZoom);
     const pixel = map.lngLatToContainer(anchor);
     geometry.setAttribute(
@@ -96,13 +97,12 @@ export function nativePaperLayer(api: MapAPI, map: MapInstance) {
     );
   };
   const schedule = () => {
-    if (!visible || removed || frame) return;
+    if (removed || frame) return;
     frame = requestAnimationFrame(sync);
   };
   const events = ["mapmove", "zoomchange", "resize", "complete"];
   events.forEach((event) => map.on(event, schedule));
   const resize = new ResizeObserver(() => {
-    if (!visible) return;
     background.resize();
     schedule();
   });
@@ -110,14 +110,12 @@ export function nativePaperLayer(api: MapAPI, map: MapInstance) {
   const setVisible = (next: boolean) => {
     visible = next;
     foreground.classList.toggle("has-native-paper", visible);
-    host.hidden = !visible;
+    // Keep the native underlay in sync while the foreground changes features.
+    svg.style.display = visible ? "" : "none";
     map.setFeatures(
-      visible ? ["road", "building"] : ["bg", "road", "building"],
+      visible ? ["road", "building"] : ["bg", "point", "road", "building"],
     );
-    if (visible) {
-      background.resize();
-      schedule();
-    }
+    schedule();
   };
   setVisible(true);
   sync();

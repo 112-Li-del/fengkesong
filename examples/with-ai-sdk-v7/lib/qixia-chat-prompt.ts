@@ -28,23 +28,34 @@ export function formatPlaceContext(place: {
   name: string;
   referenceCode?: string;
   address?: string;
-  lng: number;
-  lat: number;
+  lng?: number;
+  lat?: number;
   poiId?: string;
+  simulated?: true;
 }): string {
   const meta = [
     place.address ? `高德地址：${place.address}` : "",
-    `GCJ-02 坐标 ${place.lng},${place.lat}`,
+    place.lng !== undefined && place.lat !== undefined
+      ? `GCJ-02 坐标 ${place.lng},${place.lat}`
+      : "",
     place.poiId ? `POI ${place.poiId}` : "",
   ]
     .filter(Boolean)
     .join("；");
   return [
-    `[地图选中] 用户在地图上选中了地点「${place.name}」（${meta}）。`,
-    "这是地图上的标点，不是用户的当前位置，也不代表用户已经到访。",
+    place.simulated
+      ? `[模拟定位] 游客的演示位置在「${place.name}」${meta ? `（${meta}）` : ""}。`
+      : place.lng !== undefined && place.lat !== undefined
+        ? `[地图选中] 用户在地图上选中了地点「${place.name}」（${meta}）。`
+        : `[地图选中] 用户关注的地点是「${place.name}」${meta ? `（${meta}）` : ""}。`,
+    place.simulated
+      ? "游客问「这里」时可按此景点讲解，查询路线可把它当作模拟起点。请明确这是模拟位置，不要描述为游客的实际到访。"
+      : "这是用户询问的地点，不是用户的当前位置，也不代表用户已经到访。",
     place.referenceCode
       ? `查这处地点的资料时调用 get_qixia_knowledge，query 填「${place.referenceCode}」。`
       : "",
-    "介绍这处地点时直接使用上面的名称与地址，不必再搜索同一个地点；只有用户问步行路线、周边配套或交通时才调用高德工具。",
+    place.lng !== undefined && place.lat !== undefined
+      ? "介绍这处地点时直接使用上面的名称与地址，不必再搜索同一个地点；只有用户问步行路线、周边配套或交通时才调用高德工具。"
+      : "请用名称查证景点资料，涉及步行路线时先确认目的地。",
   ].join("");
 }

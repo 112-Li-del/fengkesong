@@ -219,17 +219,30 @@ describe("scenic paper and overview roads", () => {
     sdk.change(12);
     expect(overview.attributes.get("display")).toBe("none");
   });
-  it("reuses projected geometry and does not synchronize a hidden background map", () => {
+  it("keeps the native underlay synchronized while hiding the paper geometry", () => {
     const sdk = paperSDK();
     const before = sdk.project.mock.calls.length;
     for (let i = 0; i < 40; i++) sdk.change(15 + i / 100, 118.96 + i / 100000);
     expect(sdk.project.mock.calls.length - before).toBeLessThanOrEqual(40);
     const moves = sdk.move.mock.calls.length;
+    const projected = sdk.project.mock.calls.length;
+    const [host, paper] = sdk.nodes;
     sdk.layer.setVisible(false);
+    expect(host?.hidden).toBe(false);
+    expect(paper?.style.display).toBe("none");
+    expect(sdk.map.setFeatures).toHaveBeenLastCalledWith([
+      "bg",
+      "point",
+      "road",
+      "building",
+    ]);
     sdk.change(17, 118.965);
-    expect(sdk.move).toHaveBeenCalledTimes(moves);
+    expect(sdk.move).toHaveBeenCalledTimes(moves + 1);
+    expect(sdk.project).toHaveBeenCalledTimes(projected);
     sdk.layer.setVisible(true);
     sdk.change(17, 118.965);
+    expect(paper?.style.display).toBe("");
+    expect(sdk.map.setFeatures).toHaveBeenLastCalledWith(["road", "building"]);
     expect(sdk.move).toHaveBeenLastCalledWith(17, [118.965, 32.155], true);
     sdk.layer.remove();
     expect(sdk.listeners.size).toBe(0);

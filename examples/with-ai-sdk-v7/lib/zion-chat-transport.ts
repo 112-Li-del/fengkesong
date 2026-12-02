@@ -10,7 +10,11 @@
 import type { ChatTransport, UIMessage, UIMessageChunk } from "ai";
 import { ZION_GRAPHQL, ZION_WS, ZION_ZAI_CONFIG_ID } from "./zion-config";
 import { ZAI_QUESTION_ARG_KEY } from "./zion-zai";
-import { readSelectedPlace } from "./place-context";
+import {
+  readSelectedPlace,
+  withSelectedPlace,
+  type SelectedPlaceContext,
+} from "./place-context";
 import { formatPlaceContext } from "./qixia-chat-prompt";
 
 const CREATE_CONVERSATION = `mutation($inputArgs: Map_String_ObjectScalar!, $z: String!){ fz_zai_create_conversation(inputArgs: $inputArgs, zaiConfigId: $z) }`;
@@ -55,19 +59,14 @@ function withPlaceContext(message: UIMessage): string {
   const base = textOf(message);
   const place = readSelectedPlace(message.metadata);
   if (!place) return base;
-  const meta: {
-    name: string;
-    referenceCode?: string;
-    address?: string;
-    lng: number;
-    lat: number;
-    poiId?: string;
-  } = { name: place.name, lng: place.lng, lat: place.lat };
   const referenceCode = place.referenceCode ?? place.referenceName;
-  if (referenceCode) meta.referenceCode = referenceCode;
-  if (place.address) meta.address = place.address;
-  if (place.poiId) meta.poiId = place.poiId;
-  return [formatPlaceContext(meta), base].join("\n");
+  return [
+    formatPlaceContext({
+      ...place,
+      ...(referenceCode ? { referenceCode } : {}),
+    }),
+    base,
+  ].join("\n");
 }
 
 /** 把历史与当前问题拼成一个字符串，作为智能体的 question 入参。 */
@@ -87,10 +86,14 @@ export function buildQuestion(messages: UIMessage[]): string {
   return lines.join("\n");
 }
 
-export function createZionChatTransport(): ChatTransport<UIMessage> {
+export function createZionChatTransport(
+  getSelectedPlace?: () => SelectedPlaceContext | undefined,
+): ChatTransport<UIMessage> {
   return {
     async sendMessages({ messages, abortSignal }) {
-      const question = buildQuestion(messages);
+      const question = buildQuestion(
+        withSelectedPlace(messages, getSelectedPlace?.()),
+      );
       const created = await gql(CREATE_CONVERSATION, {
         inputArgs: { [ZAI_QUESTION_ARG_KEY]: question },
         z: ZION_ZAI_CONFIG_ID,

@@ -9,12 +9,14 @@ export function addAutumnLayer(
   map: MapInstance,
   onSelect: (place: Place) => void,
   signal: AbortSignal,
+  mobileOverview = false,
 ) {
   if (signal.aborted) throw new DOMException("Aborted", "AbortError");
   const paper = nativePaperLayer(api, map);
-  const mountains = mountainDecorations(api, map, signal);
+  const mountains = mountainDecorations(api, map, signal, mobileOverview);
   const markers = scenicMarkers(api, map, onSelect);
   const facilities = facilityMarkers(api, map, onSelect);
+  let paperVisible = true;
   return {
     remove() {
       mountains.remove();
@@ -34,6 +36,8 @@ export function addAutumnLayer(
       facilities.setVisibleIds(ids);
     },
     setPaperVisible(visible: boolean) {
+      if (paperVisible === visible) return;
+      paperVisible = visible;
       paper.setVisible(visible);
       mountains.setVisible(visible);
     },

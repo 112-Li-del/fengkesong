@@ -6,19 +6,29 @@ import {
   AssistantRuntimeProvider,
   useRemoteThreadListRuntime,
 } from "@assistant-ui/react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import {
+  withSelectedPlace,
+  type SelectedPlaceContext,
+} from "@/lib/place-context";
 import { getTripContext, tripContextForMessage } from "@/lib/trip-context";
 import { createZionChatTransport } from "@/lib/zion-chat-transport";
 import { FKS_STATIC, zionChatConfigured } from "@/lib/zion-config";
 import { HistoryWorkspace } from "./workspace";
 import "./history.css";
 
-function useTripChatRuntime() {
+function useTripChatRuntime(
+  getSelectedPlace?: () => SelectedPlaceContext | undefined,
+) {
   const [transport] = useState(
     () =>
       new AssistantChatTransport({
         prepareSendMessagesRequest: async (options) => {
-          const last = options.messages.at(-1);
+          const messages = withSelectedPlace(
+            options.messages,
+            getSelectedPlace?.(),
+          );
+          const last = messages.at(-1);
           const text =
             last?.role === "user"
               ? last.parts
@@ -33,7 +43,7 @@ function useTripChatRuntime() {
             body: {
               ...options.body,
               id: options.id,
-              messages: options.messages,
+              messages,
               trigger: options.trigger,
               messageId: options.messageId,
               metadata: options.requestMetadata,
@@ -46,9 +56,29 @@ function useTripChatRuntime() {
   return useChatRuntime({ transport });
 }
 // 静态部署下没有 /api/chat，改用 Zion 的 AI 智能体做流式对话。
-function useZionChatRuntime() {
-  const [transport] = useState(() => createZionChatTransport());
+function useZionChatRuntime(
+  getSelectedPlace?: () => SelectedPlaceContext | undefined,
+) {
+  const [transport] = useState(() => createZionChatTransport(getSelectedPlace));
   return useChatRuntime({ transport });
+}
+
+const useGuideChatRuntime =
+  FKS_STATIC && zionChatConfigured() ? useZionChatRuntime : useTripChatRuntime;
+
+export function GuideChatProvider({
+  children,
+  getSelectedPlace,
+}: {
+  children: ReactNode;
+  getSelectedPlace: () => SelectedPlaceContext | undefined;
+}) {
+  const runtime = useGuideChatRuntime(getSelectedPlace);
+  return (
+    <AssistantRuntimeProvider runtime={runtime}>
+      {children}
+    </AssistantRuntimeProvider>
+  );
 }
 export function HistoryChat() {
   const [storageError, setStorageError] = useState(false);
@@ -101,10 +131,7 @@ export function HistoryChat() {
   // “Failed to fetch the chat response.”。必须用闭包把 transport 传进 useChatRuntime。
   // 静态部署走 Zion 智能体，本地开发走带 tripContext 的 /api/chat。
   const runtime = useRemoteThreadListRuntime({
-    runtimeHook:
-      FKS_STATIC && zionChatConfigured()
-        ? useZionChatRuntime
-        : useTripChatRuntime,
+    runtimeHook: useGuideChatRuntime,
     adapter,
   });
   return (

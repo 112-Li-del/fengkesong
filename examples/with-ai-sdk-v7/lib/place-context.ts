@@ -10,12 +10,40 @@ export type SelectedPlaceContext = {
   referenceCode?: string;
   referenceName?: string;
   address?: string;
-  lng: number;
-  lat: number;
+  lng?: number;
+  lat?: number;
   poiId?: string;
+  simulated?: true;
 };
 
 export const PLACE_CONTEXT_KEY = "qixiaPlace";
+
+export function withSelectedPlace(
+  messages: UIMessage[],
+  selectedPlace?: SelectedPlaceContext,
+): UIMessage[] {
+  const last = messages.at(-1);
+  if (
+    !selectedPlace ||
+    last?.role !== "user" ||
+    readSelectedPlace(last.metadata)
+  )
+    return messages;
+  const metadata = asRecord(last.metadata);
+  return [
+    ...messages.slice(0, -1),
+    {
+      ...last,
+      metadata: {
+        ...metadata,
+        custom: {
+          ...asRecord(metadata?.custom),
+          [PLACE_CONTEXT_KEY]: selectedPlace,
+        },
+      },
+    },
+  ];
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -39,8 +67,18 @@ export function readSelectedPlace(
   const name = text(place.name, 60);
   const lng = place.lng;
   const lat = place.lat;
-  if (!name || typeof lng !== "number" || typeof lat !== "number") return null;
-  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+  if (!name) return null;
+  const coordinates =
+    typeof lng === "number" &&
+    Number.isFinite(lng) &&
+    Math.abs(lng) <= 180 &&
+    typeof lat === "number" &&
+    Number.isFinite(lat) &&
+    Math.abs(lat) <= 90
+      ? { lng, lat }
+      : {};
+  if ((lng !== undefined || lat !== undefined) && coordinates.lng === undefined)
+    return null;
   const code = text(place.referenceCode, 12)?.toUpperCase();
   const referenceCode = code && /^[A-Z]\d{1,3}$/.test(code) ? code : undefined;
   const referenceName = text(place.referenceName, 60);
@@ -48,8 +86,8 @@ export function readSelectedPlace(
   const poiId = text(place.poiId, 40);
   return {
     name,
-    lng,
-    lat,
+    ...coordinates,
+    ...(place.simulated === true ? { simulated: true as const } : {}),
     ...(referenceCode ? { referenceCode } : {}),
     ...(referenceName ? { referenceName } : {}),
     ...(address ? { address } : {}),

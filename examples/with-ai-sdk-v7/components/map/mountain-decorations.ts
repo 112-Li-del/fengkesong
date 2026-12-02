@@ -25,6 +25,7 @@ import pinwaiLake from "@/lib/qixia-pinwai-lake-decoration.json";
 import bailuSouthLake from "@/lib/qixia-bailu-south-lake-decoration.json";
 import qingfengLake from "@/lib/qixia-qingfeng-lake-decoration.json";
 import roads from "@/lib/qixia-roads.json";
+import { mobileTitleDecoration } from "@/lib/scenic-view";
 import { lakeRoadMask } from "./lake-road-mask";
 import type { MapAPI, MapInstance } from "./amap-types";
 
@@ -32,12 +33,13 @@ export function mountainDecorations(
   api: MapAPI,
   map: MapInstance,
   signal: AbortSignal,
+  mobileOverview = false,
 ) {
   const entries = signal.aborted
     ? []
     : [
         ...layout.placements,
-        title,
+        mobileOverview ? mobileTitleDecoration : title,
         lake,
         roadsideLake,
         centralLake,

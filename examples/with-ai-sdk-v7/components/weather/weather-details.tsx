@@ -23,6 +23,7 @@ const clockTime = (time: string | null | undefined) =>
 export function weatherDetailItems(
   snapshot: WeatherSnapshot | null,
   clock: number,
+  visitorView = false,
 ) {
   const current = snapshot?.current;
   const minute = snapshot?.minutely;
@@ -153,8 +154,14 @@ export function weatherDetailItems(
                 <span>{clockTime(points.at(-1)?.time)}</span>
               </div>
               <p className="weather-detail-note">
-                和风天气 · 更新 {clockTime(minute!.updatedAt)} ·
-                预报会变化，不保证降雨起止时刻。
+                {visitorView ? (
+                  "遇到阵雨，可先在附近休息，等雨势减弱再登山。"
+                ) : (
+                  <>
+                    和风天气 · 更新 {clockTime(minute!.updatedAt)} ·
+                    预报会变化，不保证降雨起止时刻。
+                  </>
+                )}
               </p>
             </>
           ) : (
@@ -177,9 +184,12 @@ export function weatherDetailItems(
             {reading(value, digits)}
             <small>{unit}</small>
           </div>
-          <p className="weather-detail-note">
-            {value == null ? "该项数据暂不可用" : note}
-          </p>
+          {(!visitorView ||
+            (id !== "pressure" && id !== "dew" && id !== "cloud")) && (
+            <p className="weather-detail-note">
+              {value == null ? "该项数据暂不可用" : note}
+            </p>
+          )}
         </>
       ),
     })),
@@ -231,9 +241,13 @@ export function weatherDetailItems(
             </div>
           </div>
           <p className="weather-detail-note">
-            {snapshot?.astronomy?.date ?? "今日"} · 北京时间 ·{" "}
-            {snapshot?.astronomy?.source ?? "等待天文数据"}
-            。请结合闭园时间提前下山，山谷可能更早变暗。
+            {!visitorView && (
+              <>
+                {snapshot?.astronomy?.date ?? "今日"} · 北京时间 ·{" "}
+                {snapshot?.astronomy?.source ?? "等待天文数据"}。
+              </>
+            )}
+            请结合闭园时间提前下山，山谷可能更早变暗。
           </p>
         </>
       ),
