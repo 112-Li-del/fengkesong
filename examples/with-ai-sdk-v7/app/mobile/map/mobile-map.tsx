@@ -1,10 +1,28 @@
 "use client";
 
 import { useAui, useAuiState } from "@assistant-ui/react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Maximize2,
+  Minimize2,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { LngLat, Place } from "@/components/map/amap-types";
+import {
+  CompanionBoard,
+  type CompanionBoardProps,
+} from "@/components/map/companion-board";
 import { MapWorkspace } from "@/components/map/map-workspace";
 import { GuideChatProvider } from "@/components/history/history-chat";
 import { Thread } from "@/components/zh-ui/thread.aui";
@@ -32,16 +50,17 @@ function selectedContext(place: Place): SelectedPlaceContext {
   };
 }
 
-const chatSizes = [
-  { action: "收起问答面板", height: "16cqh", mode: "compact" },
-  { action: "恢复问答面板默认高度", height: "33cqh", mode: "default" },
-  { action: "展开问答面板", height: "72cqh", mode: "expanded" },
-] as const;
+type GuideSize = "compact" | "default" | "expanded";
 const questions = [
-  { icon: "🍂", label: "红叶最佳观赏点", text: "哪里红叶最美" },
-  { icon: "🗿", label: "千佛岩典故", text: "千佛岩有什么典故" },
-  { icon: "🥾", label: "省力游线", text: "推荐省力路线" },
+  { label: "红叶最佳观赏点", text: "哪里红叶最美" },
+  { label: "千佛岩典故", text: "千佛岩有什么典故" },
+  { label: "省力游线", text: "推荐省力路线" },
 ] as const;
+const GuideQuestion = createContext<string | undefined>(undefined);
+
+function placeQuestion(name: string) {
+  return name === "千佛岩" ? "千佛岩的石刻有什么看点？" : `${name}有什么看点？`;
+}
 
 function GuideWelcome() {
   return (
@@ -53,12 +72,16 @@ function GuideWelcome() {
 
 function QuickQuestions() {
   const runtime = useAui();
+  const suggested = useContext(GuideQuestion);
+  const prompts = suggested
+    ? [{ label: suggested, text: suggested }, ...questions]
+    : questions;
   const disabled = useAuiState(
     (state) => state.thread.isRunning || state.thread.isDisabled,
   );
   return (
     <div className="mobile-guide-prompts" role="group" aria-label="快捷提问">
-      {questions.map(({ icon, label, text }) => (
+      {prompts.map(({ label, text }) => (
         <button
           key={text}
           type="button"
@@ -70,7 +93,7 @@ function QuickQuestions() {
             })
           }
         >
-          <span aria-hidden="true">{icon}</span> {label}
+          {label}
         </button>
       ))}
     </div>
@@ -78,6 +101,102 @@ function QuickQuestions() {
 }
 
 const compactThread = { Welcome: GuideWelcome, BeforeComposer: QuickQuestions };
+
+function GuidePanel({
+  companion,
+  context,
+  simulated,
+}: {
+  companion: CompanionBoardProps;
+  context: SelectedPlaceContext | undefined;
+  simulated: boolean;
+}) {
+  const [size, setSize] = useState<GuideSize>("compact");
+  const compact = size === "compact";
+  const expanded = size === "expanded";
+  const ToggleIcon = compact ? ChevronUp : ChevronDown;
+  const ResizeIcon = expanded ? Minimize2 : Maximize2;
+  const VoiceIcon = companion.voiceEnabled ? Volume2 : VolumeX;
+  const nearby = companion.suggestions.find(({ kind }) => kind !== "facility");
+  const place = context?.name ?? nearby?.placeName;
+  const question = place ? placeQuestion(place) : undefined;
+
+  return (
+    <section
+      className="mobile-guide-chat"
+      data-size={size}
+      aria-label="霞宝问答"
+    >
+      <header className="mobile-guide-chat-header">
+        <button
+          className="mobile-guide-chat-toggle"
+          type="button"
+          aria-expanded={!compact}
+          aria-controls="mobile-guide-thread"
+          onClick={() => setSize(compact ? "default" : "compact")}
+        >
+          <span className="mobile-guide-avatar" aria-hidden="true">
+            <i className="mobile-guide-avatar-hat" />
+            <i className="mobile-guide-avatar-face" />
+            <i className="mobile-guide-avatar-robe" />
+          </span>
+          <span className="mobile-guide-chat-name">
+            <strong>{compact ? "问霞宝" : "霞宝"}</strong>
+            <span className="mobile-guide-location" title={question}>
+              {compact
+                ? (question ?? "问景点、赏枫和步行路线")
+                : simulated
+                  ? `模拟位置 · ${place}`
+                  : (place ?? "栖霞山导游")}
+            </span>
+          </span>
+          <ToggleIcon size={18} aria-hidden="true" />
+        </button>
+        {!compact && (
+          <>
+            <button
+              type="button"
+              className="mobile-guide-chat-action"
+              aria-label={
+                companion.voiceEnabled ? "关闭语音播报" : "开启语音播报"
+              }
+              onClick={companion.onToggleVoice}
+            >
+              <VoiceIcon size={17} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="mobile-guide-chat-action"
+              aria-label={expanded ? "恢复常规高度" : "展开到更高"}
+              onClick={() => setSize(expanded ? "default" : "expanded")}
+            >
+              <ResizeIcon size={16} aria-hidden="true" />
+            </button>
+          </>
+        )}
+      </header>
+      <div
+        className="mobile-guide-thread"
+        id="mobile-guide-thread"
+        hidden={compact}
+      >
+        {(companion.suggestions.length > 0 || companion.weather) && (
+          <details className="mobile-guide-suggestions">
+            <summary>
+              游览建议
+              {companion.suggestions.length > 0 &&
+                ` · ${companion.suggestions.length} 条`}
+            </summary>
+            <CompanionBoard {...companion} embedded />
+          </details>
+        )}
+        <GuideQuestion.Provider value={question}>
+          <Thread autoFocus={false} components={compactThread} />
+        </GuideQuestion.Provider>
+      </div>
+    </section>
+  );
+}
 
 export function MobileMap() {
   const query = useSearchParams();
@@ -119,13 +238,6 @@ function MapGuide({
       initialContext,
     };
   }, [spot, lng, lat]);
-  const [sizeIndex, setSizeIndex] = useState(1);
-  const size = chatSizes[sizeIndex]!;
-  const nextSize = chatSizes[(sizeIndex + 1) % chatSizes.length]!;
-  const cycleSize = () =>
-    setSizeIndex((index) => (index + 1) % chatSizes.length);
-  const ResizeIcon =
-    sizeIndex === chatSizes.length - 1 ? ChevronDown : ChevronUp;
   const [context, setContext] = useState(initialContext);
   const currentContext = useRef(initialContext);
   const [simulated, setSimulated] = useState<SelectedPlaceContext>();
@@ -141,27 +253,14 @@ function MapGuide({
     simulatedContext.current = next;
     setSimulated(next);
   }, []);
-  const onPlaceChange = useCallback(
-    (place: Place | null) => {
-      const next =
-        place && place.id !== focus?.place?.id
-          ? selectedContext(place)
-          : initialContext;
-      currentContext.current = next;
-      setContext(next);
-    },
-    [focus, initialContext],
-  );
+  const onPlaceChange = useCallback((place: Place | null) => {
+    const next = place ? selectedContext(place) : undefined;
+    currentContext.current = next;
+    setContext(next);
+  }, []);
 
-  const visibleContext = simulated ?? context;
-  const contextLabel = simulated
-    ? `模拟位置 · ${simulated.name}`
-    : visibleContext?.name;
   return (
-    <main
-      className="mobile-map"
-      style={{ "--guide-panel-height": size.height } as React.CSSProperties}
-    >
+    <main className="mobile-map">
       <GuideChatProvider getSelectedPlace={getSelectedPlace}>
         <div className="mobile-map-layer">
           <MapWorkspace
@@ -169,54 +268,15 @@ function MapGuide({
             {...(focus ? { focus } : {})}
             onPlaceChange={onPlaceChange}
             onSimulatedArrival={onSimulatedArrival}
+            renderCompanion={(companion) => (
+              <GuidePanel
+                companion={companion}
+                context={simulated ?? context}
+                simulated={Boolean(simulated)}
+              />
+            )}
           />
         </div>
-        <section
-          className="mobile-guide-chat"
-          data-size={size.mode}
-          aria-label="AI 导游问答"
-        >
-          <button
-            className="mobile-guide-chat-handle"
-            type="button"
-            aria-label={nextSize.action}
-            aria-controls="mobile-guide-thread"
-            onClick={cycleSize}
-          >
-            <span aria-hidden="true" />
-          </button>
-          <header className="mobile-guide-chat-header">
-            <div className="mobile-guide-chat-title">
-              <span className="mobile-guide-avatar" aria-hidden="true">
-                <i className="mobile-guide-avatar-hat" />
-                <i className="mobile-guide-avatar-face" />
-                <i className="mobile-guide-avatar-robe" />
-              </span>
-              <div className="mobile-guide-chat-name">
-                <h1>AI 导游</h1>
-                <span
-                  className="mobile-guide-location"
-                  role="status"
-                  title={contextLabel}
-                >
-                  {contextLabel}
-                </span>
-              </div>
-            </div>
-            <button
-              type="button"
-              className="mobile-guide-chat-resize"
-              aria-label={nextSize.action}
-              aria-controls="mobile-guide-thread"
-              onClick={cycleSize}
-            >
-              <ResizeIcon size={19} aria-hidden="true" />
-            </button>
-          </header>
-          <div className="mobile-guide-thread" id="mobile-guide-thread">
-            <Thread autoFocus={false} components={compactThread} />
-          </div>
-        </section>
       </GuideChatProvider>
     </main>
   );

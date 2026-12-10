@@ -19,7 +19,7 @@ const KIND_LABEL: Record<Suggestion["kind"], string> = {
   facility: "设施",
 };
 
-type Props = {
+export type CompanionBoardProps = {
   suggestions: Suggestion[];
   weather?: WeatherBrief | null;
   onOpen: (suggestion: Suggestion) => void;
@@ -37,49 +37,61 @@ export function CompanionBoard({
   onClear,
   voiceEnabled,
   onToggleVoice,
-}: Props) {
+  embedded = false,
+}: CompanionBoardProps & { embedded?: boolean }) {
   const [collapsed, setCollapsed] = useState(false);
   return (
     <aside
-      className={`companion-board${collapsed ? " is-collapsed" : ""}`}
+      className={`companion-board${embedded ? " is-embedded" : ""}${collapsed ? " is-collapsed" : ""}`}
       aria-label="霞宝建议"
     >
-      <header className="companion-board-head">
-        <span className="companion-board-title">
-          <BellRing size={15} />
-          霞宝
-        </span>
-        <small>
-          {suggestions.length ? `${suggestions.length} 条建议` : "待命中"}
-        </small>
-        {suggestions.length > 0 && !collapsed && (
+      {!embedded && (
+        <header className="companion-board-head">
+          <span className="companion-board-title">
+            <BellRing size={15} />
+            霞宝
+          </span>
+          <small>
+            {suggestions.length ? `${suggestions.length} 条建议` : "待命中"}
+          </small>
+          {suggestions.length > 0 && !collapsed && (
+            <button
+              type="button"
+              className="companion-board-clear"
+              onClick={onClear}
+            >
+              清空
+            </button>
+          )}
           <button
             type="button"
-            className="companion-board-clear"
-            onClick={onClear}
+            className={`companion-board-voice${voiceEnabled ? " is-on" : ""}`}
+            aria-pressed={voiceEnabled}
+            aria-label={voiceEnabled ? "关闭语音播报" : "开启语音播报"}
+            onClick={onToggleVoice}
           >
-            清空
+            {voiceEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
           </button>
-        )}
+          <button
+            type="button"
+            className="companion-board-toggle"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? "展开霞宝建议" : "收起霞宝建议"}
+            onClick={() => setCollapsed((value) => !value)}
+          >
+            <ChevronDown size={14} />
+          </button>
+        </header>
+      )}
+      {embedded && suggestions.length > 0 && (
         <button
           type="button"
-          className={`companion-board-voice${voiceEnabled ? " is-on" : ""}`}
-          aria-pressed={voiceEnabled}
-          aria-label={voiceEnabled ? "关闭语音播报" : "开启语音播报"}
-          onClick={onToggleVoice}
+          className="companion-board-clear"
+          onClick={onClear}
         >
-          {voiceEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+          清空建议
         </button>
-        <button
-          type="button"
-          className="companion-board-toggle"
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? "展开霞宝建议" : "收起霞宝建议"}
-          onClick={() => setCollapsed((value) => !value)}
-        >
-          <ChevronDown size={14} />
-        </button>
-      </header>
+      )}
       {!collapsed && weather && (
         <section className="companion-weather" aria-label="霞宝天气建议">
           <div className="companion-weather-head">

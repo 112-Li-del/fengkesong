@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
 } from "react";
 import { useAui, useAuiState } from "@assistant-ui/react";
 import { createPortal } from "react-dom";
@@ -16,7 +17,6 @@ import {
   Layers,
   LocateFixed,
   MapPin,
-  Navigation,
   Search,
   RefreshCw,
   X,
@@ -71,7 +71,7 @@ import {
   nearestSuggestionTarget,
   type Suggestion,
 } from "@/lib/companion";
-import { CompanionBoard } from "./companion-board";
+import { CompanionBoard, type CompanionBoardProps } from "./companion-board";
 import { useWeatherBrief } from "@/lib/use-weather-brief";
 import { loadAmap, watchAmapLocation } from "./load-amap";
 import { flowingRoute, traceWalkingRoute } from "./flowing-route";
@@ -104,12 +104,14 @@ export type MapWorkspaceProps = {
   focus?: { center?: LngLat; place?: Place };
   onPlaceChange?: (place: Place | null) => void;
   onSimulatedArrival?: (place: Place | null) => void;
+  renderCompanion?: (props: CompanionBoardProps) => ReactNode;
 };
 
 export function MapWorkspace({
   focus,
   onPlaceChange,
   onSimulatedArrival,
+  renderCompanion,
   mobileOverview = false,
 }: MapWorkspaceProps) {
   const runtime = useAui();
@@ -1058,6 +1060,31 @@ export function MapWorkspace({
       </button>
     </div>
   );
+  const companion: CompanionBoardProps = {
+    suggestions: companionSuggestions,
+    weather,
+    onOpen(suggestion) {
+      const place =
+        scenicPlaces.find((item) => item.id === suggestion.placeId) ??
+        facilityPlaces.find((item) => item.id === suggestion.placeId) ??
+        mapSearchCatalog.find((item) => item.id === suggestion.placeId);
+      if (!place) return;
+      if (suggestion.action === "locate") locateCompanion(place);
+      else openCompanion(place);
+    },
+    onDismiss(id) {
+      setCompanionSuggestions((items) => dismissSuggestion(items, id));
+    },
+    onClear: () => setCompanionSuggestions([]),
+    voiceEnabled,
+    onToggleVoice() {
+      const next = !voiceOn.current;
+      voiceOn.current = next;
+      setVoiceEnabled(next);
+      if (next) speakCompanion("语音播报已开启");
+      else window.speechSynthesis?.cancel();
+    },
+  };
   return (
     <section className="scenic-map-stage is-autumn" aria-label="栖霞山地图导览">
       <div
@@ -1067,32 +1094,6 @@ export function MapWorkspace({
       />
       <div className="autumn-map-tools" aria-label="地图导览控制">
         <div className="autumn-route-actions">
-          {mobileOverview && (
-            <button
-              type="button"
-              className="autumn-demo-button"
-              aria-expanded={demoOpen}
-              aria-controls="mobile-location-demo"
-              data-active={positionSource === "demo"}
-              disabled={state !== "ready"}
-              onClick={() => setDemoOpen((open) => !open)}
-            >
-              <Navigation size={15} aria-hidden="true" />
-              <span>虚拟定位</span>
-            </button>
-          )}
-          {mobileOverview && (
-            <button
-              className="autumn-layer-button"
-              type="button"
-              disabled={state !== "ready"}
-              onClick={() => setHandDrawn((current) => !current)}
-              title={handDrawn ? "切换为高德原版地图" : "切换为手绘导览图"}
-            >
-              <Layers size={16} aria-hidden="true" />
-              <span>{handDrawn ? "高德地图" : "手绘地图"}</span>
-            </button>
-          )}
           <button
             className="autumn-recommend-button"
             disabled={state !== "ready" || locatingPreset}
@@ -1102,6 +1103,18 @@ export function MapWorkspace({
             <Route size={16} />
             <span>{locatingPreset ? "正在定位…" : "推荐路线"}</span>
           </button>
+          {mobileOverview && (
+            <button
+              className="autumn-layer-button"
+              type="button"
+              disabled={state !== "ready"}
+              onClick={() => setHandDrawn((current) => !current)}
+              aria-label={handDrawn ? "切换为高德原版地图" : "切换为手绘导览图"}
+              title={handDrawn ? "切换为高德原版地图" : "切换为手绘导览图"}
+            >
+              <Layers size={16} aria-hidden="true" />
+            </button>
+          )}
           <button
             className="autumn-locate-button"
             disabled={state !== "ready"}
@@ -1113,27 +1126,40 @@ export function MapWorkspace({
           </button>
         </div>
         {mobileOverview && (
-          <div
-            className="mobile-location-demo"
-            id="mobile-location-demo"
-            aria-label="虚拟定位"
-            hidden={!demoOpen}
-          >
-            {positionSource === "demo" && (
-              <div className="mobile-location-demo-status">
-                <small>模拟定位中</small>
-                <button
-                  type="button"
-                  onClick={() => {
-                    stopLocation();
-                    setDemoOpen(false);
-                  }}
-                >
-                  结束模拟
-                </button>
-              </div>
-            )}
-            {demoControls}
+          <div className="mobile-map-demo">
+            <button
+              type="button"
+              className="autumn-demo-button"
+              aria-expanded={demoOpen}
+              aria-controls="mobile-location-demo"
+              data-active={positionSource === "demo"}
+              disabled={state !== "ready"}
+              onClick={() => setDemoOpen((open) => !open)}
+            >
+              演示
+            </button>
+            <div
+              className="mobile-location-demo"
+              id="mobile-location-demo"
+              aria-label="虚拟定位"
+              hidden={!demoOpen}
+            >
+              {positionSource === "demo" && (
+                <div className="mobile-location-demo-status">
+                  <small>模拟定位中</small>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopLocation();
+                      setDemoOpen(false);
+                    }}
+                  >
+                    结束模拟
+                  </button>
+                </div>
+              )}
+              {demoControls}
+            </div>
           </div>
         )}
         {activeRoute && (
@@ -1444,31 +1470,11 @@ export function MapWorkspace({
         </div>
       )}
 
-      <CompanionBoard
-        suggestions={companionSuggestions}
-        weather={weather}
-        onOpen={(suggestion) => {
-          const place =
-            scenicPlaces.find((item) => item.id === suggestion.placeId) ??
-            facilityPlaces.find((item) => item.id === suggestion.placeId) ??
-            mapSearchCatalog.find((item) => item.id === suggestion.placeId);
-          if (!place) return;
-          if (suggestion.action === "locate") locateCompanion(place);
-          else openCompanion(place);
-        }}
-        onDismiss={(id) =>
-          setCompanionSuggestions((items) => dismissSuggestion(items, id))
-        }
-        onClear={() => setCompanionSuggestions([])}
-        voiceEnabled={voiceEnabled}
-        onToggleVoice={() => {
-          const next = !voiceEnabled;
-          setVoiceEnabled(next);
-          voiceOn.current = next;
-          if (next) speakCompanion("语音播报已开启");
-          else window.speechSynthesis?.cancel();
-        }}
-      />
+      {renderCompanion ? (
+        renderCompanion(companion)
+      ) : (
+        <CompanionBoard {...companion} />
+      )}
       {dockNode &&
         createPortal(
           <div

@@ -1,6 +1,7 @@
 import type { WeatherSnapshot } from "./weather";
 
 export type WeatherBrief = {
+  current: string | null;
   headline: string;
   items: { id: string; title: string; body: string }[];
   source: string;
@@ -110,6 +111,10 @@ export function weatherBrief(
   ].join(" · ");
 
   return {
+    current:
+      temperature === null
+        ? null
+        : [`${temperature}°C`, current.condition].filter(Boolean).join(" · "),
     headline,
     items,
     source: actualSource,

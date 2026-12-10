@@ -15,7 +15,7 @@ export function MobileNavigation() {
   const title = titles[pathname];
 
   return (
-    <header className="mobile-guide-nav" aria-label="小程序导航">
+    <header className="mobile-guide-nav" aria-label="导览导航">
       {title && (
         <button
           className="mobile-guide-back"
@@ -26,8 +26,8 @@ export function MobileNavigation() {
           返回
         </button>
       )}
-      <span className="mobile-guide-nav-title">
-        {title ?? "栖霞山智慧导览"}
+      <span className="mobile-guide-nav-title" data-home={!title}>
+        {title ?? "南京 · 栖霞山"}
       </span>
       <span className="mobile-guide-capsule" aria-hidden="true">
         <span className="mobile-capsule-dots">

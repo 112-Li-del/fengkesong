@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 
 const slides = [
-  { label: "栖霞山秋景", theme: "panorama", src: "/home/qixia-hero.png" },
   { label: "栖霞红叶", theme: "maples", src: "/landmarks/红枫林.png" },
+  { label: "栖霞山秋景", theme: "panorama", src: "/home/qixia-hero.png" },
 ] as const;
 const hasMultipleSlides = slides.length > 1;
 
@@ -51,8 +51,8 @@ export function MobileBanner() {
         </div>
       ))}
       <div className="mobile-banner-caption">
-        <h1>秋栖霞 · 胜境寻踪</h1>
-        <p>千年古刹 · 满山红叶 · AI 伴游</p>
+        <h1>栖霞山</h1>
+        <p>秋栖霞 · 胜境寻踪 · AI 伴游</p>
       </div>
       {hasMultipleSlides && (
         <div
